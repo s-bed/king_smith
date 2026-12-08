@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Prepare a temporary copy of the saved FIT file in Garmin Connect's activity directory so uploads work with its current file-path checks.
+- Send one review prompt per walk and clear it after a successful upload. Blueprint 1.0.1 defers to built-in phone review when configured for the same WalkingPad.
+- Hide routine treadmill counter resets from the session panel and phone review prompts. Resets during a walk still appear as recording-quality warnings.
+
 ## 0.1.4
 
 - Set a default Garmin Connect account and select a Companion App phone in each WalkingPad's settings. The session panel preselects that account and allows a different account for an individual session.

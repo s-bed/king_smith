@@ -17,6 +17,7 @@ HAS_HOME_ASSISTANT = (
 if HAS_HOME_ASSISTANT:
     import probatio
 
+    from homeassistant.config_entries import ConfigEntries
     from homeassistant.core import HomeAssistant, callback
     from homeassistant.helpers import config_validation as cv
     from homeassistant.helpers.storage import Store
@@ -35,6 +36,7 @@ class HomeAssistantSessionTests(unittest.IsolatedAsyncioTestCase):
         """Prepare an isolated HA instance without Bluetooth or Garmin hardware."""
         self.temporary = tempfile.TemporaryDirectory()
         self.hass = HomeAssistant(self.temporary.name)
+        self.hass.config_entries = ConfigEntries(self.hass, {})
         self.hass.config.time_zone = "America/Toronto"
         self.manager = SessionManager(
             self.hass, Store(self.hass, 1, "king_smith_sessions"),
@@ -99,6 +101,7 @@ class HomeAssistantSessionTests(unittest.IsolatedAsyncioTestCase):
             blocking=True, return_response=True,
         )
         self.assertEqual(result["sessions"][0]["status"], "awaiting_review")
+        self.assertFalse(result["built_in_phone_review"])
         result = await self.hass.services.async_call(
             "king_smith", "discard_session",
             {"device_id": "a" * 32, "session_id": session["session_id"]},
@@ -117,12 +120,11 @@ class HomeAssistantSessionTests(unittest.IsolatedAsyncioTestCase):
         remove_listener()
 
     def _setup_phone_review(self, options):
-        from homeassistant.config_entries import ConfigEntries, ConfigEntryState
+        from homeassistant.config_entries import ConfigEntryState
         from homeassistant.helpers import device_registry as dr, entity_registry as er
 
         from custom_components.king_smith.session_notifications import SessionNotifications
 
-        self.hass.config_entries = ConfigEntries(self.hass, {})
         settings = SimpleNamespace(entry_id="entry_one", disabled_by=None, options=options)
         entries = {
             "entry_one": settings,
@@ -173,6 +175,11 @@ class HomeAssistantSessionTests(unittest.IsolatedAsyncioTestCase):
 
         self.hass.services.async_register("garmin_connect", "upload_activity", upload)
         session = await self.record_session()
+        result = await self.hass.services.async_call(
+            "king_smith", "list_sessions", {"device_id": session["device_id"]},
+            blocking=True, return_response=True,
+        )
+        self.assertTrue(result["built_in_phone_review"])
         message = notify.await_args.args[1]
         self.assertEqual(message["device_id"], "phone")
         self.assertIn("Garmin A", message["message"])
@@ -189,9 +196,16 @@ class HomeAssistantSessionTests(unittest.IsolatedAsyncioTestCase):
         await self._tap_phone_prompt(action)
         self.assertEqual(uploads, [])
         action = notify.await_args.args[1]["data"]["actions"][0]["action"]
-        await self._tap_phone_prompt(action)
+        notify.reset_mock()
+        with patch.object(self.manager, "_kick_worker"):
+            await self._tap_phone_prompt(action)
+        self.assertEqual(self.manager.get_summary(session["session_id"])["status"], "queued")
+        notify.assert_not_awaited()
+        self.manager._kick_worker()
         await self.manager._worker_task
         await self._tap_phone_prompt(action)
+        notify.assert_awaited_once()
+        self.assertEqual(notify.await_args.args[1]["message"], "clear_notification")
         self.assertEqual(uploads, ["sensor.garmin_steps"])
         self.assertEqual(self.manager.get_summary(session["session_id"])["status"], "sent")
 

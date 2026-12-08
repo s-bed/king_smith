@@ -188,18 +188,18 @@ class SessionBlueprintTests(unittest.TestCase):
         self.assertTrue(self.render(condition, variables))
 
     def test_notification_explains_the_saved_quality_reason(self):
-        """A counter-reset note replaces the old unspecified missing-data warning."""
+        """A Bluetooth gap is explained alongside the activity metrics."""
         message = self.notification_branches()[1]["sequence"][-1]["message"]
         variables = self.variables()
         variables["session"] = self.session()
-        variables["session"].update(partial=True, quality_notes=["Device counters restarted; review the recorded totals."])
+        variables["session"].update(partial=True, quality_notes=["Some Bluetooth samples were not received."])
         rendered = self.render(message, variables)
-        self.assertIn("Device counters restarted", rendered)
+        self.assertIn("Some Bluetooth samples were not received", rendered)
         self.assertNotIn("some walking data was not captured", rendered)
 
     def test_ambiguous_upload_requires_explicit_retry_action(self):
         """A stale Upload tap cannot retry an uncertain network request."""
-        action = self.blueprint["action"][2]["choose"][0]["sequence"][0]["choose"][0]
+        action = self.blueprint["action"][3]["choose"][0]["sequence"][0]["choose"][0]
         condition = action["conditions"]
         variables = self.mobile_variables()
         variables["selected_session"] = self.session("needs_review")
@@ -211,7 +211,7 @@ class SessionBlueprintTests(unittest.TestCase):
         self.assertFalse(self.render(condition, variables))
 
     def test_notification_buttons_follow_durable_status(self):
-        """Uncertain uploads request a Garmin check; active uploads cannot be discarded."""
+        """Uncertain uploads request a Garmin check; progress generates no phone alert."""
         template = self.notification_branches()[1]["sequence"][0]["variables"]["notification_actions"]
         variables = self.variables()
         variables["session_action_prefix"] = f"KING_SMITH|pad|{self.session_id}|"
@@ -219,10 +219,19 @@ class SessionBlueprintTests(unittest.TestCase):
         buttons = self.render(template, variables)
         self.assertEqual(buttons[0]["action"], variables["session_action_prefix"] + "retry")
         self.assertIn("Checked Garmin", buttons[0]["title"])
-        variables["session"] = self.session("uploading")
-        self.assertEqual(self.render(template, variables), [])
+        for status in ("queued", "uploading"):
+            variables["session"] = self.session(status)
+            self.assertFalse(self.render(self.notification_branches()[1]["conditions"], variables))
         variables["session"] = self.session()
         self.assertEqual([button["title"] for button in self.render(template, variables)], ["Upload", "Discard"])
+
+    def test_blueprint_defers_to_built_in_phone_review(self):
+        """Only the built-in review sends prompts when the pad has a configured phone."""
+        guard = self.blueprint["action"][2]["value_template"]
+        self.assertFalse(self.render(guard, {}))
+        self.assertFalse(self.render(guard, {"session_result": {"built_in_phone_review": True}}))
+        self.assertTrue(self.render(guard, {"session_result": {"built_in_phone_review": False}}))
+        self.assertTrue(self.render(guard, {"session_result": {"sessions": []}}))
 
     def test_resolved_notifications_clear_and_do_not_replay(self):
         """Completed review notifications clear their tag and stay out of startup replay."""

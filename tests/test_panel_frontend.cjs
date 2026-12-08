@@ -110,11 +110,12 @@ test("FIT download uses authenticated WS bytes and never a public activity URL",
 
 test("recording quality explanations distinguish gaps from lost counters", () => {
   const { KingSmithPanel } = runtime(); const panel = new KingSmithPanel();
-  panel._details = detail(session({ partial: true, quality_flags: ["data_gap", "started_mid_walk"] }));
+  panel._details = detail(session({ partial: true, quality_flags: ["counter_reset", "data_gap", "started_mid_walk"] }));
   panel._render();
   const text = panel._container.textContent;
   assert.ok(text.includes("does not necessarily mean distance or steps were lost"));
   assert.ok(text.includes("Walking before the first observation was not included"));
+  assert.ok(!text.includes("counter reset"));
 });
 
 test("filters keep devices and review states independent", () => {

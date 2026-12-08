@@ -122,7 +122,7 @@ class SessionRecorderTests(unittest.TestCase):
         self.assertEqual(result["moving_seconds"], 10)
         self.assertEqual(result["distance_m"], 20)
         self.assertFalse(result["partial"])
-        self.assertIn("counter_reset", result["quality_flags"])
+        self.assertEqual(result["quality_flags"], [])
 
     def test_normal_counter_clear_on_stop_is_not_partial(self):
         """A stop that clears all counters keeps captured totals without an alarm."""
@@ -134,7 +134,7 @@ class SessionRecorderTests(unittest.TestCase):
         self.assertEqual(result["distance_m"], 20)
         self.assertEqual(result["steps"], 16)
         self.assertFalse(result["partial"])
-        self.assertEqual(result["quality_flags"], ["counter_reset"])
+        self.assertEqual(result["quality_flags"], [])
 
     def test_counters_cleared_on_stop_and_resume_preserve_both_segments(self):
         """Repeated normal stop resets neither erase totals nor imply data loss."""

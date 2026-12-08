@@ -4,7 +4,7 @@ from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from .const import DOMAIN
+from .const import CONF_NOTIFICATION_DEVICE, DOMAIN
 from .schema_compat import vol
 from .session_manager import SessionError
 
@@ -15,7 +15,12 @@ def register_session_services(hass, manager) -> None:
     session_fields = {**base, vol.Required("session_id"): cv.string}
 
     async def list_sessions(call):
-        return {"sessions": manager.list_sessions(call.data["device_id"], call.data.get("status"))}
+        sessions = manager.list_sessions(call.data["device_id"], call.data.get("status"))
+        entry = hass.config_entries.async_get_entry(sessions[0]["entry_id"]) if sessions else None
+        return {
+            "sessions": sessions,
+            "built_in_phone_review": bool(entry and entry.disabled_by is None and entry.options.get(CONF_NOTIFICATION_DEVICE)),
+        }
 
     async def upload_session(call):
         try:
