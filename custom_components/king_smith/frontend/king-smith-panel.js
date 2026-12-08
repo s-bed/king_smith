@@ -11,7 +11,6 @@ const QUALITY_LABELS = {
   started_mid_walk: ["Recording started during walking", "Walking before the first observation was not included."],
   data_gap: ["Some samples were delayed or missing", "The device counters may still preserve the totals; a gap does not necessarily mean distance or steps were lost."],
   connection_lost: ["Connection interrupted", "This recording ends at the last received sample, before the connection timeout."],
-  counter_reset: ["Device counters restarted", "The recorder combined the counter segments. This routine reset does not mark the recording as partial."],
   counter_reset_while_moving: ["Device counters restarted during walking", "The recorder combined the observed segments, but measurements between the last observation and the reset may be missing."],
   counter_jump: ["Device timing was inconsistent", "The recorder limited an implausible duration change. Timing may be incomplete."],
 };
@@ -401,6 +400,7 @@ class KingSmithPanel extends HTMLElement {
       code, title: QUALITY_LABELS[code]?.[0] || String(code).replaceAll("_", " "),
       description: QUALITY_LABELS[code]?.[1] || "Review this session's measurements.", severity: session.partial ? "warning" : "info",
     }));
+    explanations = explanations.filter(({ code }) => code !== "counter_reset");
     for (const explanation of explanations) quality.append(this._notice(explanation.title, explanation.description, explanation.severity));
     if (!explanations.length) quality.append(node("p", "No recording-quality warnings were reported.", "muted small"));
     if (session.error) quality.append(this._notice("Review status", session.error, "warning"));

@@ -27,7 +27,7 @@ from .session_manager import SessionError
 
 _LOGGER = logging.getLogger(__name__)
 _MOBILE_APP = "mobile_app"
-_REVIEW_STATUSES = {"awaiting_review", "failed_local", "needs_review", "queued", "blocked"}
+_REVIEW_STATUSES = {"awaiting_review", "failed_local", "needs_review", "blocked"}
 _APPROVABLE_STATUSES = {"awaiting_review", "failed_local"}
 _ACTION_PREFIX = "king_smith_review"
 
@@ -96,6 +96,9 @@ class SessionNotifications:
     async def _async_update(self, session_id: str, error: str | None = None) -> None:
         async with self._lock:
             session = self.manager.get_summary(session_id)
+            if session is not None and session["status"] in {"queued", "uploading"}:
+                # Keep the original tag until the upload resolves. Progress is shown in the panel.
+                return
             prompt = self._prompt_for(session) if session is not None else None
             previous = self._prompts.get(session_id)
             tag = f"{_ACTION_PREFIX}_{session_id}"
@@ -115,8 +118,6 @@ class SessionNotifications:
                 message += " Check Garmin before retrying from WalkingPad sessions."
             elif prompt.status == "blocked":
                 message += " Upload approved. Waiting for the selected Garmin account or action."
-            elif prompt.status == "queued":
-                message += " Upload approved and queued."
             elif account:
                 message += f" Upload to {account['name']}?"
                 actions.append(_action(prefix + "upload", "Upload to Garmin"))

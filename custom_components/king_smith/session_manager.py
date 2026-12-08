@@ -11,6 +11,7 @@ import json
 import logging
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import time
 from uuid import UUID
 
@@ -165,18 +166,13 @@ class SessionManager:
         return session
 
     def _inspect_archive(self, session: dict) -> dict:
-        encoded = self._paths(session)[1].read_bytes()
-        if hashlib.sha256(encoded).hexdigest() != session.get("fit_sha256"):
-            raise ValueError("Saved activity no longer matches its recorded checksum")
-        return inspect_fit(encoded)
+        return inspect_fit(self._read_fit(session))
 
     def _download_archive(self, session: dict, file_format: str) -> dict:
-        json_path, fit_path = self._paths(session)
-        encoded = (fit_path if file_format == "fit" else json_path).read_bytes()
         if file_format == "fit":
-            if hashlib.sha256(encoded).hexdigest() != session.get("fit_sha256"):
-                raise ValueError("Saved activity no longer matches its recorded checksum")
+            encoded = self._read_fit(session)
         else:
+            encoded = self._paths(session)[0].read_bytes()
             self._read_source(session)
         return {
             "filename": f"walkingpad-{session['session_id']}.{file_format}",
@@ -342,6 +338,25 @@ class SessionManager:
             temporary.replace(path)
         return hashlib.sha256(encoded).hexdigest()
 
+    def _read_fit(self, session: dict) -> bytes:
+        encoded = self._paths(session)[1].read_bytes()
+        if hashlib.sha256(encoded).hexdigest() != session.get("fit_sha256"):
+            raise ValueError("Saved activity no longer matches its recorded checksum")
+        return encoded
+
+    def _stage_fit(self, session: dict) -> TemporaryDirectory:
+        """Copy the verified FIT bytes into Garmin Connect's activity directory."""
+        encoded = self._read_fit(session)
+        directory = Path(self.hass.config.path("garmin_activities"))
+        directory.mkdir(parents=True, exist_ok=True)
+        staged = TemporaryDirectory(prefix="king-smith-", dir=directory, ignore_cleanup_errors=True)
+        try:
+            (Path(staged.name) / f"{session['session_id']}.fit").write_bytes(encoded)
+        except OSError:
+            staged.cleanup()
+            raise
+        return staged
+
     def _read_source(self, session: dict) -> dict:
         source = json.loads(self._paths(session)[0].read_text(encoding="utf-8"))
         if source.get("version") != 1 or any(
@@ -405,15 +420,11 @@ class SessionManager:
                         self._events.append(("king_smith_session_updated", deepcopy(session)))
                         await self._async_save()
                     continue
-                _, fit_path = self._paths(session)
                 try:
-                    valid = await self.hass.async_add_executor_job(
-                        self._valid_fit, fit_path, session.get("fit_sha256")
-                    )
-                except OSError:
-                    valid = False
-                if not valid:
-                    session.update(status="failed_local", error="Activity file is missing or changed. Recording remains local.")
+                    staged = await self.hass.async_add_executor_job(self._stage_fit, session)
+                except (OSError, ValueError):
+                    _LOGGER.debug("Could not prepare the FIT file for WalkingPad session %s", session["session_id"], exc_info=True)
+                    session.update(status="failed_local", error="Could not prepare the FIT file for Garmin. Recording remains local.")
                     self._events.append(("king_smith_session_updated", deepcopy(session)))
                     await self._async_save()
                     continue
@@ -421,10 +432,12 @@ class SessionManager:
                 self._events.append(("king_smith_session_updated", deepcopy(session)))
                 try:
                     await self._async_save()
-                except Exception:
+                except (Exception, asyncio.CancelledError):
                     session.update(status="queued", error="Upload held until session storage recovers.")
                     self._events.clear()
+                    await self.hass.async_add_executor_job(staged.cleanup)
                     raise
+                fit_path = Path(staged.name) / f"{session['session_id']}.fit"
                 arguments = {"file_path": str(fit_path), "entity_id": session["garmin_entity_id"]}
             try:
                 # Do not cancel and retry an HTTP upload that may still be running.
@@ -436,6 +449,7 @@ class SessionManager:
                     await self._async_save()
                 raise
             except Exception:
+                _LOGGER.debug("Garmin upload failed for WalkingPad session %s", session["session_id"], exc_info=True)
                 async with self._lock:
                     session.update(status="needs_review", error="Upload result is uncertain. Check Garmin before retrying.")
                     self._events.append(("king_smith_session_updated", deepcopy(session)))
@@ -445,11 +459,9 @@ class SessionManager:
                     session.update(status="sent", resolved_at=time.time(), error=None)
                     self._events.append(("king_smith_session_updated", deepcopy(session)))
                     await self._async_save()
+            finally:
+                await self.hass.async_add_executor_job(staged.cleanup)
             self._notify(session["entry_id"])
-
-    @staticmethod
-    def _valid_fit(path: Path, digest: str | None) -> bool:
-        return digest is not None and hashlib.sha256(path.read_bytes()).hexdigest() == digest
 
     async def _async_cleanup(self, now: float) -> None:
         for session_id, session in list(self.sessions.items()):

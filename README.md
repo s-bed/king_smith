@@ -61,7 +61,7 @@ The **Recorder state** and **Pending sessions** sensors show recording and revie
 
 Starting with **0.1.4**, open **Settings → Devices & services → King Smith Walking Pad → Configure** for your WalkingPad. Choose a **Default Garmin Connect account** to preselect in the session panel. Choose a **Phone for session review** to enable Companion App prompts. You can adjust the minimum walking time, which defaults to 60 seconds.
 
-After a qualifying walk is saved, tap **Upload to Garmin** or **Keep locally**. Pending walks can also prompt you when you enable phone review or restart Home Assistant. If an upload result is uncertain, check Garmin and retry from **WalkingPad sessions**. To receive one prompt per walk, disable the corresponding blueprint automation when switching to built-in phone review.
+After a qualifying walk is saved, tap **Upload to Garmin** or **Keep locally**. Pending walks can also prompt you when you enable phone review or restart Home Assistant. If an upload result is uncertain, check Garmin and retry from **WalkingPad sessions**. A successful upload clears the review prompt. If you still use blueprint 1.0.0 alongside built-in phone review, disable that automation or update its blueprint to 1.0.1.
 
 ### Phone review blueprint
 
@@ -71,21 +71,21 @@ HACS installs the integration files. Import this blueprint separately after upda
 
 [Open the blueprint source and changelog](https://github.com/s-bed/king_smith/blob/main/blueprints/automation/king_smith/review_walkingpad_session.yaml)
 
-The blueprint has its own version, **1.0.0**, shown with an author-written changelog and compatibility notes in its description. This version preserves the inputs, defaults and automation behavior from the unversioned blueprint in `0.1.3-dev.5`; existing automations need no input changes. Future breaking changes will use a new major blueprint version and include migration steps.
+Blueprint **1.0.1** defers to built-in phone review when it is configured for the same WalkingPad. Existing automations can use their current inputs. The blueprint description lists all changes and compatibility notes.
 
 The import link follows the production `main` branch so Home Assistant re-imports and Spook can discover future production updates. Copies imported from a fixed tag such as `0.1.3-dev.5` stay pinned there; re-import once using the link above to follow updates, keeping the existing blueprint filename. Keep a backup of your imported copy and read the changelog before updating.
 
 Spook's “Blueprints carry no changelog” text is a general warning: Home Assistant has no native blueprint version or changelog fields, so Spook compares content fingerprints and files. The version and changelog here live in the supported blueprint description; they do not remove Spook's warning or replace its compatibility checks. See [Spook's blueprint update documentation](https://spook.boo/blueprint/).
 
 1. Ensure the Home Assistant Companion App is registered and allowed to receive notifications on the phone you want to use.
-1. Install/configure Garmin Connect with activity upload support. This feature targets the installed Garmin Connect `3.0.21` actions.
+1. Set up a Garmin Connect integration that provides the `garmin_connect.upload_activity` action.
 1. Import the blueprint and create one automation per WalkingPad.
 1. Select the WalkingPad, notification phone, and a Garmin Connect sensor belonging to the destination account.
 1. Leave the minimum moving duration at **60 seconds**, or change it. Shorter walks are still saved locally.
 
 After a qualifying session is saved, the selected phone receives its moving duration, distance and steps. Recording notes explain the specific quality flags. Choose **Upload** to approve its FIT upload to the selected Garmin account, or **Discard** to skip Garmin while keeping the local recording. Review notifications are restored after a Home Assistant restart; they use saved session IDs, so old buttons do not create fresh uploads.
 
-King Smith reuses the existing Garmin Connect login through its public upload action and stores no additional Garmin credentials. Missing Garmin services or an unloaded account leave an approved upload waiting. If an upload outcome is uncertain, the notification asks you to check Garmin before choosing **Checked Garmin: retry**. Repeated button taps are handled idempotently. The Garmin action confirms acceptance but does not return an activity ID, so uncertain uploads are never automatically resent.
+King Smith reuses the existing Garmin Connect login through its public upload action. The integration prepares a temporary copy of the original FIT file in `garmin_activities/` for that action. Missing Garmin services or an unloaded account leave an approved upload waiting. If an upload outcome is uncertain, the notification asks you to check Garmin before choosing **Checked Garmin: retry**. Repeated button taps are handled idempotently. The Garmin action confirms acceptance without returning an activity ID, so uncertain uploads require an explicit retry.
 
 Uploaded and discarded recordings are retained for **90 days after resolution**, then cleaned up locally. Unresolved sessions and upload failures are retained until resolved. **Discard** does not delete a Garmin activity or cancel an upload already in progress. It only marks the local session as excluded from upload.
 
@@ -99,9 +99,7 @@ Filter the session list by WalkingPad or upload status, select a recording, and 
 
 Starting with `0.1.3-dev.5`, the selected session also has **Upload to Garmin** and **Keep locally** controls. Select the destination Garmin account before uploading. An unavailable account or upload action leaves your approved upload queued until it recovers. Upload progress updates in the panel; an upload already being sent cannot be cancelled. After an uncertain upload, check Garmin and confirm that the activity is absent before explicitly retrying. Sent or locally retained sessions do not offer a fresh upload button.
 
-Import the updated review blueprint again to receive the specific recording notes in phone notifications; an existing automation keeps the older blueprint's message until its blueprint is updated.
-
-A normal counter reset at a stop or restart is informational and no longer marks a recording partial. A reset while walking, missing start, Bluetooth gap, unexpected counter jump, or connection loss still marks a recording partial. Older sessions whose only quality flag is `counter_reset` also stop showing a partial badge; their note explains the older classification. The original `recorded_partial` value is available in `list_sessions` responses, and downloaded JSON/FIT files remain unchanged. A missing-samples note can affect graph detail even when cumulative distance and step totals are recoverable. Neither note means optional heart-rate or GPS values were expected.
+The panel and phone prompts omit routine counter resets at a stop or restart, including on older walks. A reset while walking, missing start, Bluetooth gap, unexpected counter jump, or connection loss still marks a recording partial. The session index exposes the original `recorded_partial` value, and downloads provide the original JSON and FIT files. A Bluetooth gap can reduce graph detail even when the device's cumulative totals are recoverable.
 
 Garmin's **Total Time** corresponds to the FIT timer duration; its **Moving Time** can be recalculated from samples. Walking steps are encoded as strides plus a fractional stride for odd totals. Some Garmin views can round an odd step count down by one. The panel shows the saved JSON and decoded FIT values separately so these display differences are visible.
 

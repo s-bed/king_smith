@@ -1,7 +1,7 @@
 blueprint:
   name: Review a WalkingPad session before uploading to Garmin
   description: |-
-    **Blueprint version: 1.0.0 (2026-11-06)**
+    **Blueprint version: 1.0.1 (2026-12-08)**
 
     Send a saved WalkingPad session to a selected Companion App device for
     review. Upload sends its FIT file through Garmin Connect; Discard skips
@@ -23,6 +23,11 @@ blueprint:
     compatible fixes or documentation changes.
 
     ## Changelog
+
+    ### 1.0.1 - 2026-12-08
+
+    - Defer to built-in phone review when it is configured for this WalkingPad.
+    - Clear the review prompt after upload without sending progress alerts.
 
     ### 1.0.0 - 2026-11-06
 
@@ -148,6 +153,8 @@ action:
       selected_session: >-
         {{ saved_sessions | selectattr('session_id', 'equalto', requested_session_id)
            | list | first | default({}) }}
+  - condition: template
+    value_template: "{{ session_result is defined and not session_result.built_in_phone_review | default(false) }}"
   - choose:
       - conditions: >-
           {{ trigger_kind == 'mobile_action'
@@ -210,7 +217,8 @@ action:
                   data:
                     tag: "{{ notification_tag }}"
             - conditions: >-
-                {{ session.moving_seconds | float(0) >= minimum_seconds | float(60) }}
+                {{ session.status not in ['queued', 'uploading']
+                   and session.moving_seconds | float(0) >= minimum_seconds | float(60) }}
               sequence:
                 - variables:
                     notification_actions: >-
@@ -219,11 +227,9 @@ action:
                              'title': 'Checked Garmin: retry', 'authenticationRequired': true},
                             {'action': session_action_prefix ~ 'discard',
                              'title': 'Discard', 'authenticationRequired': true}] }}
-                      {% elif session.status in ['queued', 'blocked'] %}
+                      {% elif session.status == 'blocked' %}
                         {{ [{'action': session_action_prefix ~ 'discard',
                              'title': 'Cancel upload (keep local)', 'authenticationRequired': true}] }}
-                      {% elif session.status == 'uploading' %}
-                        {{ [] }}
                       {% else %}
                         {{ [{'action': session_action_prefix ~ 'upload',
                              'title': 'Upload', 'authenticationRequired': true},
@@ -247,8 +253,6 @@ action:
                       Upload outcome is uncertain. Check Garmin before retrying to avoid a duplicate.
                     {% elif session.status == 'blocked' %}
                       Upload approved; waiting for the selected Garmin account to become available.
-                    {% elif session.status in ['queued', 'uploading'] %}
-                      Upload {{ 'in progress' if session.status == 'uploading' else 'queued' }}.
                     {% elif session.status == 'failed_local' %}
                       The activity file could not be prepared. Upload will retry preparing it.
                     {% else %}

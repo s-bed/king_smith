@@ -27,12 +27,6 @@ _QUALITY = {
         "No WalkingPad status arrived for two minutes. This session ends at "
         "the last received sample; any later walking is not included.",
     ),
-    "counter_reset": (
-        "The treadmill counters restarted",
-        "Device duration, distance or step counters reset during the recording. "
-        "The recorder accumulated measurements across the reset. "
-        "A counter reset alone does not indicate missing data.",
-    ),
     "counter_reset_while_moving": (
         "The treadmill counters restarted while walking",
         "The counters reset while the belt was still moving. Measurements before "
@@ -66,17 +60,13 @@ def quality_details(session: dict) -> list[dict]:
     seen = set()
     for flag in flags:
         code = str(flag)
-        if code in seen:
+        if code == "counter_reset" or code in seen:
             continue
         seen.add(code)
         title, description = _QUALITY.get(code, (
             "Recording quality note", f"The recorder reported quality flag: {code}.",
         ))
-        severity = "warning" if code != "counter_reset" else "info"
-        if code not in _QUALITY:
-            severity = "warning" if partial else "info"
-        if code == "counter_reset" and session.get("partial") and not partial:
-            description += " An earlier recorder version labelled this reset as partial."
+        severity = "warning" if code in _QUALITY or partial else "info"
         result.append({
             "code": code, "title": title, "description": description,
             "severity": severity,

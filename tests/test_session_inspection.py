@@ -113,13 +113,10 @@ class SessionInspectionTests(unittest.TestCase):
         self.assertTrue(all(item["severity"] == "warning" for item in result))
         self.assertEqual(self.session["quality_flags"], [])
 
-    def test_reset_is_informational_for_a_complete_recording(self):
-        """A correctly accumulated normal reset is not itself missing data."""
-        result = inspection.quality_details({"quality_flags": ["counter_reset"], "partial": False})
-        self.assertEqual(result[0]["severity"], "info")
-        result = inspection.quality_details({"quality_flags": ["counter_reset"], "partial": True})
-        self.assertEqual(result[0]["severity"], "info")
-        self.assertIn("earlier recorder version", result[0]["description"])
+    def test_routine_counter_resets_are_omitted_from_quality_details(self):
+        """Older normal resets stay quiet, including recordings once marked partial."""
+        for partial in (True, False):
+            self.assertEqual(inspection.quality_details({"quality_flags": ["counter_reset"], "partial": partial}), [])
 
     def test_legacy_reset_only_partial_is_reinterpreted_without_mutation(self):
         """Only the old broad reset classification is relaxed, retaining raw provenance."""
@@ -136,8 +133,8 @@ class SessionInspectionTests(unittest.TestCase):
         session = {"quality_flags": ["counter_reset", "counter_reset_while_moving"], "partial": True}
         self.assertTrue(inspection.recording_is_partial(session))
         result = inspection.quality_details(session)
-        self.assertEqual([item["severity"] for item in result], ["info", "warning"])
-        self.assertIn("cannot be recovered", result[1]["description"])
+        self.assertEqual([item["severity"] for item in result], ["warning"])
+        self.assertIn("cannot be recovered", result[0]["description"])
 
     def test_unknown_and_unspecified_reasons_remain_visible(self):
         """Unknown future flags and old partial records retain honest explanations."""

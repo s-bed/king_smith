@@ -174,7 +174,7 @@ class SessionManagerTests(unittest.IsolatedAsyncioTestCase):
         json_path, fit_path = self.manager._paths(session)
         self.assertTrue(json_path.is_file())
         self.assertTrue(fit_path.is_file())
-        self.assertTrue(self.manager._valid_fit(fit_path, session["fit_sha256"]))
+        self.assertEqual(self.manager._read_fit(session), fit_path.read_bytes())
         self.assertEqual(self.store.data["sessions"][session_id]["status"], "awaiting_review")
         self.assertNotIn(session_id, self.store.data["pending_archives"])
         ready = [data for name, data in self.hass.bus.events if name == "king_smith_session_ready"]
@@ -185,18 +185,23 @@ class SessionManagerTests(unittest.IsolatedAsyncioTestCase):
     async def test_upload_is_checkpointed_and_routes_the_explicit_account(self):
         """Garmin receives only the selected account after the uploading checkpoint."""
         session_id = await self.finish_walk()
+        archived_fit = self.manager._paths(self.manager.sessions[session_id])[1]
 
         async def verify_checkpoint(arguments):
             self.assertEqual(self.store.data["sessions"][session_id]["status"], "uploading")
             self.assertEqual(arguments["entity_id"], "sensor.garmin_second_account")
-            self.assertTrue(Path(arguments["file_path"]).is_file())
+            staged_fit = Path(arguments["file_path"])
+            self.assertTrue(staged_fit.is_relative_to(self.hass.config.path("garmin_activities")))
+            self.assertEqual(staged_fit.read_bytes(), archived_fit.read_bytes())
 
         self.hass.services.on_call = verify_checkpoint
         await self.manager.async_upload("pad", session_id, "sensor.garmin_second_account")
         await self.drain()
         self.assertEqual(len(self.hass.services.calls), 1)
-        domain, service, _, blocking = self.hass.services.calls[0]
+        domain, service, arguments, blocking = self.hass.services.calls[0]
         self.assertEqual((domain, service, blocking), ("garmin_connect", "upload_activity", True))
+        self.assertFalse(Path(arguments["file_path"]).exists())
+        self.assertTrue(archived_fit.is_file())
         self.assertEqual(self.store.data["sessions"][session_id]["status"], "sent")
         self.assertEqual(self.manager.pending_count("entry"), 0)
 
@@ -276,6 +281,7 @@ class SessionManagerTests(unittest.IsolatedAsyncioTestCase):
                 await self.drain()
         self.assertEqual(self.hass.services.calls, [])
         self.assertEqual(self.manager.sessions[session_id]["status"], "queued")
+        self.assertEqual(list(Path(self.hass.config.path("garmin_activities")).iterdir()), [])
         await self.manager.async_tick()
         await self.drain()
         self.assertEqual(self.manager.sessions[session_id]["status"], "sent")
@@ -287,6 +293,7 @@ class SessionManagerTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.async_upload("pad", session_id, "sensor.garmin")
         await self.drain()
         self.assertEqual(self.manager.sessions[session_id]["status"], "needs_review")
+        self.assertFalse(Path(self.hass.services.calls[0][2]["file_path"]).exists())
         await self.manager.async_tick()
         await self.drain()
         self.assertEqual(len(self.hass.services.calls), 1)
@@ -511,9 +518,9 @@ class SessionManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(detail["fit_summary"]["timer_seconds"], 25)
         self.assertEqual(detail["fit_summary"]["elapsed_seconds"], 25)
         self.assertEqual(detail["fit_summary"]["record_count"], 5)
-        self.assertEqual(detail["quality_details"][0]["code"], "counter_reset")
-        self.assertIn("counters", detail["quality_details"][0]["title"])
-        self.assertEqual(detail["quality_details"][0]["severity"], "info")
+        self.assertEqual(detail["quality_details"], [])
+        self.assertEqual(detail["session"]["quality_notes"], [])
+        self.assertEqual(detail["recording"]["quality_flags"], ["counter_reset"])
         self.assertFalse(detail["session"]["partial"])
         self.assertTrue(detail["session"]["recorded_partial"])
         self.assertTrue(detail["recording"]["partial"])
